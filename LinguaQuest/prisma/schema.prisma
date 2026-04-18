@@ -1,0 +1,338 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// نموذج المستخدم والمصادقة
+// ============================================
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?   // للتعديل عبر البريد الإلكتروني
+  level         String    @default("A1") // A1, A2, B1, B2, C1, C2
+  points        Int       @default(0)
+  streak        Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  // العلاقات
+  accounts      Account[]
+  sessions      Session[]
+  assessments   Assessment[]
+  progress      UserProgress[]
+  achievements  UserAchievement[]
+  vocabulary    Vocabulary[]
+  stories       StoryProgress[]
+  challenges    ChallengeParticipant[]
+  diaryEntries  DiaryEntry[]
+  
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// ============================================
+// تقييم المستوى
+// ============================================
+
+model Assessment {
+  id          String   @id @default(cuid())
+  userId      String
+  level       String   // النتيجة النهائية (A1-C2)
+  score       Int
+  strengths   Json     // نقاط القوة
+  weaknesses  Json     // نقاط الضعف
+  details     Json     // تفاصيل الإجابات
+  createdAt   DateTime @default(now())
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@map("assessments")
+}
+
+// ============================================
+// تقدم المستخدم
+// ============================================
+
+model UserProgress {
+  id          String   @id @default(cuid())
+  userId      String
+  date        DateTime @default(now())
+  skill       String   // grammar, vocabulary, listening, speaking, reading
+  xp          Int      @default(0)
+  exercises   Int      @default(0)
+  correct     Int      @default(0)
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, date, skill])
+  @@map("user_progress")
+}
+
+// ============================================
+// الإنجازات والشارات
+// ============================================
+
+model Achievement {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String
+  icon        String
+  points      Int      @default(0)
+  category    String   // learning, streak, challenge, social
+  requirement Json     // شروط الحصول على الشارة
+  
+  users       UserAchievement[]
+  @@map("achievements")
+}
+
+model UserAchievement {
+  id             String   @id @default(cuid())
+  userId         String
+  achievementId  String
+  unlockedAt     DateTime @default(now())
+  
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, achievementId])
+  @@map("user_achievements")
+}
+
+// ============================================
+// نظام تكرار الكلمات (Spaced Repetition)
+// ============================================
+
+model Vocabulary {
+  id          String   @id @default(cuid())
+  userId      String
+  word        String
+  translation String?
+  definition  String?
+  example     String?
+  imageUrl    String?
+  audioUrl    String?
+  
+  // SRS parameters
+  easeFactor  Float    @default(2.5)
+  interval    Int      @default(0) // أيام
+  repetitions Int      @default(0)
+  nextReview  DateTime @default(now())
+  
+  // إحصائيات
+  correctCount Int     @default(0)
+  wrongCount   Int     @default(0)
+  
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, word])
+  @@map("vocabulary")
+}
+
+// ============================================
+// القصص التفاعلية
+// ============================================
+
+model Story {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  level       String   // مستوى القصة
+  category    String   // نوع القصة
+  content     Json     // هيكل القصة مع الخيارات
+  imageUrl    String?
+  audioUrl    String?
+  createdAt   DateTime @default(now())
+  
+  progresses StoryProgress[]
+  @@map("stories")
+}
+
+model StoryProgress {
+  id         String   @id @default(cuid())
+  userId     String
+  storyId    String
+  currentChapter Int   @default(0)
+  choices    Json     @default("[]") // الخيارات التي اتخذها المستخدم
+  completed  Boolean  @default(false)
+  score      Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, storyId])
+  @@map("story_progress")
+}
+
+// ============================================
+// التحديات المباشرة
+// ============================================
+
+model Challenge {
+  id          String   @id @default(cuid())
+  hostId      String
+  type        String   // vocabulary, grammar, listening, speaking
+  mode        String   // duel, group, solo
+  status      String   @default("waiting") // waiting, active, completed
+  maxPlayers  Int      @default(2)
+  createdAt   DateTime @default(now())
+  startedAt   DateTime?
+  endedAt     DateTime?
+  
+  host        User                 @relation(fields: [hostId], references: [id])
+  participants ChallengeParticipant[]
+  questions    ChallengeQuestion[]
+  results      ChallengeResult[]
+  
+  @@map("challenges")
+}
+
+model ChallengeParticipant {
+  id          String   @id @default(cuid())
+  challengeId String
+  userId      String
+  score       Int      @default(0)
+  rank        Int?
+  joinedAt    DateTime @default(now())
+  
+  challenge Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([challengeId, userId])
+  @@map("challenge_participants")
+}
+
+model ChallengeQuestion {
+  id          String   @id @default(cuid())
+  challengeId String
+  question    String
+  options     Json     // الخيارات المتعددة
+  correctAnswer String
+  order       Int
+  createdAt   DateTime @default(now())
+  
+  challenge Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  @@map("challenge_questions")
+}
+
+model ChallengeResult {
+  id             String   @id @default(cuid())
+  challengeId    String
+  participantId  String
+  questionId     String
+  answer         String
+  isCorrect      Boolean
+  timeSpent      Int      // بالثواني
+  answeredAt     DateTime @default(now())
+  
+  challenge Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  @@map("challenge_results")
+}
+
+// ============================================
+// اليوميات الصوتية
+// ============================================
+
+model DiaryEntry {
+  id          String   @id @default(cuid())
+  userId      String
+  audioUrl    String?
+  transcript  String?
+  corrections Json     // التصحيحات من AI
+  feedback    String?  // ملاحظات عامة
+  emotions    Json     // المشاعر المكتشفة
+  createdAt   DateTime @default(now())
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@map("diary_entries")
+}
+
+// ============================================
+// إعدادات المستخدم
+// ============================================
+
+model UserSettings {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  language        String   @default("ar") // لغة الواجهة
+  notifications   Boolean  @default(true)
+  dailyGoal       Int      @default(15) // دقائق يومياً
+  reminderTime    String?  // وقت التذكير (HH:mm)
+  immersionMode   Boolean  @default(false)
+  soundEffects    Boolean  @default(true)
+  darkMode        Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@map("user_settings")
+}
+
+// ============================================
+// سجل النشاطات
+// ============================================
+
+model ActivityLog {
+  id        String   @id @default(cuid())
+  userId    String
+  action    String   // login, complete_exercise, unlock_achievement, etc.
+  details   Json?
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@map("activity_logs")
+}
